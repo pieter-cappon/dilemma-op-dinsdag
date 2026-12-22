@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f3ed" />
+    <meta name="description" content="Een luchtig stellingenspel voor de dagelijkse stand-up." />
+    <title>Stellingenspel — daily dilemma's</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js" defer></script>
+    <script src="./game.js" defer></script>
+  </head>
+  <body>
+    <div id="app" v-cloak>
+      <header class="topbar">
+        <a class="brand" href="#" @click.prevent="goHome"><span class="brand-mark">S.</span><span>stellingenspel<span class="brand-dot">.</span></span></a>
+        <div class="top-actions">
+          <span class="local-pill"><i></i> Prototype · één apparaat</span>
+          <button v-if="screen !== 'home'" class="quiet-button" @click="confirmLeave">Opnieuw beginnen ↗</button>
+        </div>
+      </header>
+
+      <main v-if="screen === 'home'" class="home-layout">
+        <section class="hero">
+          <div class="eyebrow"><span></span> DE DAILY, MAAR DAN LEUK</div>
+          <h1>Dilemma op<br /><em>dinsdag</em></h1>
+          <p class="intro">Een snelle stellingenshow voor jou en je team. Kies, stem en ontdek wie jullie het beste kent.</p>
+          <div class="hero-note"><span>✳</span> 4 kaarten <b>·</b> anoniem kiezen <b>·</b> samen stemmen</div>
+          <div class="hero-cards" aria-hidden="true">
+            <div class="sample-card sample-card-back">Een week lang<br />alleen praten<br />in rijm?</div>
+            <div class="sample-card sample-card-front"><small>DE HOOFDSTELLING</small>Je daily houden<br />in een achtbaan?</div>
+            <span class="hero-star">✳</span>
+          </div>
+        </section>
+
+        <section class="setup-card">
+          <div class="card-eyebrow">EVEN KLAARZETTEN</div>
+          <h2>Schuif aan.</h2>
+          <p>Dit prototype speel je om de beurt op één gedeeld apparaat. Vul de namen in en geef het scherm steeds door.</p>
+          <label class="label" for="names">SPELERS <span>2–8 spelers</span></label>
+          <div class="name-fields">
+            <div v-for="(player, index) in setupPlayers" :key="player.key" class="name-field">
+              <span class="name-number">{{ String(index + 1).padStart(2, '0') }}</span>
+              <input v-model="player.name" :aria-label="`Naam speler ${index + 1}`" :placeholder="`Speler ${index + 1}`" maxlength="20" @keydown.enter="focusNext(index)" />
+              <button v-if="setupPlayers.length > 2" class="remove-player" :aria-label="`Verwijder speler ${index + 1}`" @click="removeSetupPlayer(index)">×</button>
+            </div>
+          </div>
+          <button v-if="setupPlayers.length < 8" class="add-player" @click="addSetupPlayer">＋ Voeg speler toe</button>
+          <label class="label rounds-label" for="round-count">AANTAL RONDES</label>
+          <select id="round-count" v-model.number="roundCount" class="select-input"><option :value="3">3 rondes · ongeveer 5 minuten</option><option :value="5">5 rondes · ongeveer 8 minuten</option></select>
+          <button class="button primary full-button" @click="startGame">Start het spel <span>→</span></button>
+          <div v-if="error" class="form-error" role="alert">{{ error }}</div>
+          <div class="fine-print"><span>◈</span> Geen account, installatie of internet nodig om te spelen.</div>
+        </section>
+      </main>
+
+      <main v-else-if="screen === 'pass'" class="center-screen">
+        <div class="pass-ornament">✳</div>
+        <div class="eyebrow"><span></span> GEEF HET SCHERM DOOR</div>
+        <div class="pass-count">{{ phase === 'choose' ? 'KAART KIEZEN' : 'STEMRONDE' }} <i>·</i> {{ String(round).padStart(2, '0') }} / {{ String(roundCount).padStart(2, '0') }}</div>
+        <h1>Is {{ currentPlayerName }}<br /><em>aan de beurt?</em></h1>
+        <p class="intro">{{ phase === 'choose' ? 'Zorg dat alleen deze speler het scherm ziet. De kaartkeuze blijft geheim.' : 'Iedereen kijkt even weg. De kaarten zijn anoniem — stem op je favoriet.' }}</p>
+        <button class="button primary pass-button" @click="screen = phase">Ja, ik ben {{ currentPlayerName }} <span>→</span></button>
+        <button class="quiet-button" @click="screen = 'home'">Terug naar spelersinstellingen</button>
+      </main>
+
+      <main v-else-if="screen === 'choose'" class="play-layout">
+        <div class="play-header">
+          <div><div class="eyebrow"><span></span> RONDE {{ String(round).padStart(2, '0') }} · {{ currentPlayerName.toUpperCase() }}</div><h1>Wat doe jij <em>liever?</em></h1></div>
+          <div class="round-counter"><small>RONDE</small><strong>{{ String(round).padStart(2, '0') }}</strong><i>/</i>{{ String(roundCount).padStart(2, '0') }}</div>
+        </div>
+        <section class="table-surface">
+          <div class="main-draw" :class="{ 'main-draw--animate': screen === 'choose' }">
+            <p class="main-draw-label">✳ DE HOOFDSTELLING ✳</p>
+            <div class="main-card">
+              <div class="main-card-inner" @animationend="drawInProgress = false">
+                <div class="main-card-back" aria-hidden="true"><span class="back-ornament">✳</span><span class="back-caption">DILEMMAKAART</span></div>
+                <div class="main-card-front">
+                  <span class="main-card-index">HOOFDSTELLING <i>✳</i></span>
+                  <span class="main-card-art" :class="{ 'main-card-art--illustrated': mainStatementImage }">
+                    <img v-if="mainStatementImage" :src="mainStatementImage" alt="Illustratie bij de hoofdstelling" />
+                    <span v-else aria-hidden="true">✳</span>
+                  </span>
+                  <span class="main-card-text">{{ mainStatement }}</span>
+                  <span class="main-card-footer">DILEMMA OP DINSDAG</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="section-prompt"><p>Kies de stelling die je <strong>liever zou doen.</strong></p><span>JOUW KAARTEN · KIES ER 1</span></div>
+          <section class="hand-grid">
+          <button v-for="(card, index) in currentPlayer.hand" :key="card.id" class="choice-card" :class="`tone-${index % 5}`" :disabled="drawInProgress" @click="submitCard(card)">
+            <span class="card-top"><small>STELLING · 0{{ index + 1 }}</small><i>✳</i></span>
+            <span class="card-art" :class="{ 'card-art--illustrated': card.image }">
+              <img v-if="card.image" :src="card.image" :alt="`Illustratie: ${card.text}`" />
+              <span v-else aria-hidden="true">✳</span>
+              <small v-if="!card.image">ILLUSTRATIE</small>
+            </span>
+            <span class="choice-text">{{ card.text }}</span><span class="card-bottom">Kies deze <b>↗</b></span>
+          </button>
+          </section>
+          <div class="privacy-hint">◉ <span>Alleen {{ currentPlayerName }} ziet deze kaarten. Je gekozen kaart blijft geheim.</span></div>
+        </section>
+      </main>
+
+      <main v-else-if="screen === 'vote'" class="play-layout">
+        <div class="play-header">
+          <div><div class="eyebrow"><span></span> ANONIEME STEMRONDE · {{ currentPlayerName.toUpperCase() }}</div><h1>Welke kies jij?</h1></div>
+          <div class="round-counter"><small>RONDE</small><strong>{{ String(round).padStart(2, '0') }}</strong><i>/</i>{{ String(roundCount).padStart(2, '0') }}</div>
+        </div>
+        <section class="table-surface">
+          <div class="main-draw">
+            <p class="main-draw-label">✳ DE HOOFDSTELLING ✳</p>
+            <div class="main-card"><div class="main-card-inner main-card-inner--revealed">
+              <div class="main-card-back" aria-hidden="true"><span class="back-ornament">✳</span><span class="back-caption">DILEMMAKAART</span></div>
+              <div class="main-card-front"><span class="main-card-index">HOOFDSTELLING <i>✳</i></span><span class="main-card-art" :class="{ 'main-card-art--illustrated': mainStatementImage }"><img v-if="mainStatementImage" :src="mainStatementImage" alt="Illustratie bij de hoofdstelling" /><span v-else aria-hidden="true">✳</span></span><span class="main-card-text">{{ mainStatement }}</span><span class="main-card-footer">DILEMMA OP DINSDAG</span></div>
+            </div></div>
+          </div>
+          <div class="section-prompt"><p>Kies de kaart die jij <strong>het liefst zou doen.</strong></p><span>JE EIGEN KAART IS VERBORGEN</span></div>
+          <section class="vote-grid">
+          <button v-for="(submission, index) in submissions" :key="submission.id" class="vote-card" :class="[`tone-${index % 5}`, { 'vote-card-disabled': submission.ownerId === currentPlayer.id }]" :disabled="submission.ownerId === currentPlayer.id" @click="castVote(submission)">
+            <span class="card-top"><small>ANONIEM · 0{{ index + 1 }}</small><i>✳</i></span>
+            <span v-if="submission.ownerId !== currentPlayer.id" class="card-art" :class="{ 'card-art--illustrated': submission.card.image }">
+              <img v-if="submission.card.image" :src="submission.card.image" :alt="`Illustratie: ${submission.card.text}`" />
+              <span v-else aria-hidden="true">✳</span>
+              <small v-if="!submission.card.image">ILLUSTRATIE</small>
+            </span>
+            <span v-if="submission.ownerId === currentPlayer.id" class="own-card-note">Dit is jouw kaart<br /><b>Je stemt op een collega</b></span>
+            <span v-else class="choice-text">{{ submission.card.text }}</span>
+            <span class="card-bottom">{{ submission.ownerId === currentPlayer.id ? 'Niet op jezelf stemmen' : 'Hier stem ik op' }} <b v-if="submission.ownerId !== currentPlayer.id">↗</b></span>
+          </button>
+          </section>
+          <div class="privacy-hint">◉ <span>De kaarten zijn geschud. Je kunt niet op je eigen kaart stemmen.</span></div>
+        </section>
+      </main>
+
+      <main v-else-if="screen === 'results'" class="results-layout">
+        <div class="play-header">
+          <div><div class="eyebrow"><span></span> DE ONTHULLING · RONDE {{ String(round).padStart(2, '0') }}</div><h1>De kaarten <em>op tafel.</em></h1></div>
+          <div class="round-counter"><small>RONDE</small><strong>{{ String(round).padStart(2, '0') }}</strong><i>/</i>{{ String(roundCount).padStart(2, '0') }}</div>
+        </div>
+        <section class="table-surface">
+          <div class="main-draw">
+            <p class="main-draw-label">✳ DE HOOFDSTELLING ✳</p>
+            <div class="main-card"><div class="main-card-inner main-card-inner--revealed">
+              <div class="main-card-back" aria-hidden="true"><span class="back-ornament">✳</span><span class="back-caption">DILEMMAKAART</span></div>
+              <div class="main-card-front"><span class="main-card-index">HOOFDSTELLING <i>✳</i></span><span class="main-card-art" :class="{ 'main-card-art--illustrated': mainStatementImage }"><img v-if="mainStatementImage" :src="mainStatementImage" alt="Illustratie bij de hoofdstelling" /><span v-else aria-hidden="true">✳</span></span><span class="main-card-text">{{ mainStatement }}</span><span class="main-card-footer">DILEMMA OP DINSDAG</span></div>
+            </div></div>
+          </div>
+          <section class="round-callout"><small>POPULAIRSTE KAART{{ roundWinners.length === 1 ? '' : 'EN' }}</small><strong>{{ roundWinners.map(item => item.playerName).join(' & ') }}</strong><span>{{ roundWinners.length > 1 ? 'Gedeelde eerste plaats — bonus voor alle stemmers erop.' : 'Iedereen die hierop stemde krijgt bonuspunten.' }}</span></section>
+          <section class="result-grid">
+          <article v-for="(submission, index) in submissions" :key="submission.id" class="result-card" :class="[`tone-${index % 5}`, { 'result-winner': isWinner(submission) }]">
+            <div class="result-card-top"><span>KAART 0{{ index + 1 }}</span><b v-if="isWinner(submission)">POPULAIRST ✳</b></div>
+            <div class="result-art" :class="{ 'result-art--illustrated': submission.card.image }">
+              <img v-if="submission.card.image" :src="submission.card.image" :alt="`Illustratie: ${submission.card.text}`" />
+              <span v-else aria-hidden="true">✳</span>
+            </div>
+            <p>{{ submission.card.text }}</p>
+            <div class="result-card-by"><span>{{ submission.playerName }}</span><span>{{ submission.votes }} {{ submission.votes === 1 ? 'stem' : 'stemmen' }}</span></div>
+            <div class="result-points"><span>+{{ submission.votes }} voor stemmen</span><span v-if="submission.bonusPoints">+{{ submission.bonusPoints }} bonus</span></div>
+          </article>
+          </section>
+          <div class="results-footer">
+          <div class="score-note"><b>✳</b><p><strong>+1 per stem op jouw kaart.</strong><br />+2 bonuspunten als je op een populairste kaart stemde.</p></div>
+          <button class="button primary" @click="continueAfterResults">{{ round < roundCount ? 'Volgende ronde' : 'Bekijk eindstand' }} <span>→</span></button>
+          </div>
+        </section>
+      </main>
+
+      <main v-else-if="screen === 'final'" class="final-layout">
+        <div class="eyebrow"><span></span> {{ roundCount }} RONDES LATER</div>
+        <div class="trophy">✳</div>
+        <h1>En de winnaar<br />is <em>{{ gameWinners.map(player => player.name).join(' & ') }}.</em></h1>
+        <p class="intro">Een groot applaus voor jullie stellingensensatie.</p>
+        <section class="final-scores"><div v-for="(player, index) in scoreBoard" :key="player.id" class="score-row"><span class="score-rank">{{ String(index + 1).padStart(2, '0') }}</span><span class="score-avatar" :class="`avatar-${index % 5}`">{{ initials(player.name) }}</span><strong>{{ player.name }}</strong><span class="score-total">{{ player.score }} <small>pt</small></span></div></section>
+        <div class="final-actions"><button class="button primary" @click="replay">Speel opnieuw <span>↻</span></button><button class="quiet-button" @click="goHome">Terug naar start</button></div>
+      </main>
+
+      <footer class="footer"><span>GEMAAKT VOOR DE STAND-UP <b>✳</b></span><span>STELLINGENSPEL · SPEEL OM DE BEURT</span></footer>
+      <div v-if="confirmReset" class="modal-backdrop" @click.self="confirmReset = false"><section class="confirm-card"><div class="card-eyebrow">EVEN CHECKEN</div><h2>Spel afbreken?</h2><p>De huidige ronde en scores worden gewist.</p><div><button class="button quiet-button" @click="confirmReset = false">Verder spelen</button><button class="button primary" @click="goHome">Opnieuw beginnen</button></div></section></div>
+    </div>
+  </body>
+</html>
